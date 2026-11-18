@@ -172,6 +172,22 @@ def init_db():
                     emanuele_perms = '{"can_edit": true, "can_delete": true, "can_manage_users": true, "can_view_anagrafica": true, "is_schiavoni": true}'
                     cur.execute("INSERT INTO users (username, password_hash, permissions) VALUES (%s, %s, %s)", ('Emanuele', emanuele_hash, emanuele_perms))
 
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS active_user_sessions (
+                    session_token VARCHAR(64) PRIMARY KEY,
+                    user_id INT NOT NULL,
+                    username VARCHAR(100) NOT NULL,
+                    ip_address VARCHAR(100),
+                    user_agent TEXT,
+                    device_type VARCHAR(50),
+                    is_terminated BOOLEAN DEFAULT FALSE,
+                    first_seen TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    last_seen TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_active_sessions_last_seen ON active_user_sessions(last_seen);
+            """)
+            cur.execute("ALTER TABLE active_user_sessions ADD COLUMN IF NOT EXISTS is_terminated BOOLEAN DEFAULT FALSE;")
+
             cur.execute("CREATE TABLE IF NOT EXISTS clienti (id SERIAL PRIMARY KEY, nome TEXT, telefono TEXT UNIQUE, email TEXT, foto TEXT);")
             cur.execute("ALTER TABLE clienti ADD COLUMN IF NOT EXISTS email TEXT;")
             cur.execute("ALTER TABLE clienti ADD COLUMN IF NOT EXISTS foto TEXT;")
@@ -311,6 +327,115 @@ def reset_users_route():
     except Exception as e:
         return f"❌ Errore reset utenze: {e}", 500
 
+# --- TRACKING UTENZE CONNESSE ---
+def _track_user_session():
+    if 'user_id' not in session:
+        return None
+    import secrets
+    import time
+    now_ts = time.time()
+    last_ping = session.get('_last_session_ping', 0)
+    sess_token = session.get('sess_token')
+
+    if not sess_token:
+        sess_token = secrets.token_hex(24)
+        session['sess_token'] = sess_token
+        needs_update = True
+    elif (now_ts - last_ping) >= 30:
+        needs_update = True
+    else:
+        needs_update = False
+
+    if not needs_update:
+        return None
+
+    user_id = session.get('user_id')
+    username = session.get('username') or 'Utente'
+
+    xff = request.headers.get('X-Forwarded-For')
+    ip = xff.split(',')[0].strip() if xff else (request.remote_addr or '')
+
+    ua_raw = request.headers.get('User-Agent', '')
+    ua_lower = ua_raw.lower()
+    if 'ipad' in ua_lower or 'tablet' in ua_lower:
+        device_type = 'Tablet'
+    elif 'mobi' in ua_lower or 'android' in ua_lower or 'iphone' in ua_lower:
+        device_type = 'Smartphone'
+    else:
+        device_type = 'Computer'
+
+    browser = 'Browser'
+    if 'edg' in ua_lower:
+        browser = 'Edge'
+    elif 'opr' in ua_lower or 'opera' in ua_lower:
+        browser = 'Opera'
+    elif 'chrome' in ua_lower:
+        browser = 'Chrome'
+    elif 'safari' in ua_lower:
+        browser = 'Safari'
+    elif 'firefox' in ua_lower:
+        browser = 'Firefox'
+
+    device_str = f"{device_type} • {browser}"
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+
+        cur.execute("SELECT is_terminated FROM active_user_sessions WHERE session_token = %s", (sess_token,))
+        row = cur.fetchone()
+        if row and row['is_terminated']:
+            cur.execute("DELETE FROM active_user_sessions WHERE session_token = %s", (sess_token,))
+            conn.commit()
+            cur.close()
+            conn.close()
+            session.clear()
+            flash("La tua sessione è stata terminata dall'amministratore.", "warning")
+            return redirect(url_for('login'))
+
+        cur.execute("""
+            INSERT INTO active_user_sessions (session_token, user_id, username, ip_address, user_agent, device_type, last_seen)
+            VALUES (%s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (session_token) DO UPDATE SET
+                username = EXCLUDED.username,
+                user_id = EXCLUDED.user_id,
+                ip_address = EXCLUDED.ip_address,
+                user_agent = EXCLUDED.user_agent,
+                device_type = EXCLUDED.device_type,
+                last_seen = NOW();
+        """, (sess_token, user_id, username, ip, ua_raw[:300], device_str))
+        conn.commit()
+        cur.close()
+        conn.close()
+        session['_last_session_ping'] = now_ts
+    except Exception as e:
+        print(f"Errore tracking sessione: {e}")
+    return None
+
+def get_logged_in_users():
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM active_user_sessions WHERE last_seen < NOW() - INTERVAL '2 hours'")
+        conn.commit()
+
+        cur.execute("""
+            SELECT session_token, user_id, username, ip_address, device_type, first_seen, last_seen,
+                   EXTRACT(EPOCH FROM (NOW() - last_seen))::int AS seconds_ago
+            FROM active_user_sessions
+            WHERE last_seen >= NOW() - INTERVAL '15 minutes'
+              AND (is_terminated IS FALSE OR is_terminated IS NULL)
+            ORDER BY last_seen DESC
+        """)
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"Errore recupero utenti online: {e}")
+        return []
+
+
 # --- ROTTE DI AUTENTICAZIONE ---
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -332,6 +457,10 @@ def login():
                 import json
                 perms = json.loads(perms)
             session['permissions'] = perms
+            import secrets
+            session['sess_token'] = secrets.token_hex(24)
+            session['_last_session_ping'] = 0
+            _track_user_session()
             return redirect(url_for('produzione'))
         else:
             flash('Credenziali non valide. Riprova.', 'danger')
@@ -339,6 +468,17 @@ def login():
 
 @app.route('/logout')
 def logout():
+    sess_token = session.get('sess_token')
+    if sess_token:
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("DELETE FROM active_user_sessions WHERE session_token = %s", (sess_token,))
+            conn.commit()
+            cur.close()
+            conn.close()
+        except Exception:
+            pass
     session.clear()
     flash('Sei stato disconnesso.', 'success')
     return redirect(url_for('login'))
@@ -374,6 +514,12 @@ def require_login():
                     session['permissions'] = perms
         except Exception as e:
             print(f"Errore recupero utente sessione: {e}")
+
+    # Tracking sessione attiva
+    if 'user_id' in session:
+        resp = _track_user_session()
+        if resp:
+            return resp
 
 # --- ROTTE GESTIONE UTENTI ---
 @app.route('/conferma_admin', methods=['GET'])
@@ -729,7 +875,12 @@ def produzione():
     tabellone = [[{'data': g, 'fuori_mese': g.month != mese, 'ordini': [o for o in ordini if o['data_consegna'] == g]} for g in sett] for sett in cal.monthdatescalendar(anno, mese)]
     mesi = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
     
-    return render_template('produzione.html', tabellone=tabellone, mese_nome=mesi[mese-1], mese=mese, anno=anno, prev_mese=prev_mese, prev_anno=prev_anno, next_mese=next_mese, next_anno=next_anno, oggi=now_curr.date(), conteggio_ordini=len(ordini))
+    # Conteggio utenti online
+    sessions_online = get_logged_in_users()
+    utenti_online_count = max(len(set(s['username'].strip().lower() for s in sessions_online)), 1)
+    is_emanuele = (session.get('username') or '').strip().lower() == 'emanuele'
+
+    return render_template('produzione.html', tabellone=tabellone, mese_nome=mesi[mese-1], mese=mese, anno=anno, prev_mese=prev_mese, prev_anno=prev_anno, next_mese=next_mese, next_anno=next_anno, oggi=now_curr.date(), conteggio_ordini=len(ordini), utenti_online_count=utenti_online_count, is_emanuele=is_emanuele)
 
 @app.route('/giorno/<data>')
 def gestione_giorno(data):
@@ -4120,6 +4271,77 @@ def allergeni_elimina(id):
         flash("Errore durante l'eliminazione della scheda.", "danger")
     return redirect(url_for('allergeni_index'))
 
+
+
+# --- ROTTE UTENZE CONNESSE (RISERVATE A EMANUELE) ---
+@app.route('/utenti_connessi')
+def utenti_connessi():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+    username = (session.get('username') or '').strip().lower()
+    if username != 'emanuele':
+        flash("Accesso riservato esclusivamente all'utenza Emanuele.", "danger")
+        return redirect(url_for('produzione'))
+
+    sessions_raw = get_logged_in_users()
+    current_token = session.get('sess_token')
+
+    for s in sessions_raw:
+        sec = s.get('seconds_ago') or 0
+        if sec < 60:
+            s['tempo_fa'] = "Adesso (pochi secondi fa)"
+        elif sec < 3600:
+            s['tempo_fa'] = f"{int(sec // 60)} min fa"
+        else:
+            s['tempo_fa'] = f"{int(sec // 3600)} ore fa"
+        s['is_current'] = (s.get('session_token') == current_token)
+        if s.get('last_seen'):
+            s['ora_ultima'] = s['last_seen'].strftime('%H:%M:%S')
+        else:
+            s['ora_ultima'] = ''
+        if s.get('first_seen'):
+            s['ora_prima'] = s['first_seen'].strftime('%H:%M')
+        else:
+            s['ora_prima'] = ''
+
+    unique_users = sorted(list(set(s['username'] for s in sessions_raw)), key=lambda x: x.lower())
+
+    return render_template(
+        'utenti_connessi.html',
+        sessions=sessions_raw,
+        unique_users=unique_users,
+        total_users=len(unique_users),
+        total_devices=len(sessions_raw),
+        now_str=now_italy().strftime('%d/%m/%Y %H:%M:%S')
+    )
+
+@app.route('/disconnetti_sessione/<token>', methods=['POST'])
+def disconnetti_sessione(token):
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+    username = (session.get('username') or '').strip().lower()
+    if username != 'emanuele':
+        flash("Operazione consentita solo a Emanuele.", "danger")
+        return redirect(url_for('produzione'))
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("UPDATE active_user_sessions SET is_terminated = TRUE WHERE session_token = %s", (token,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        flash("Sessione disconnessa con successo.", "success")
+    except Exception as e:
+        flash(f"Errore durante la disconnessione: {e}", "danger")
+    return redirect(url_for('utenti_connessi'))
+
+@app.route('/api/utenti_online_count')
+def api_utenti_online_count():
+    if 'user_id' not in session:
+        return jsonify({'count': 0})
+    sessions_raw = get_logged_in_users()
+    unique_count = len(set(s['username'].strip().lower() for s in sessions_raw))
+    return jsonify({'count': max(unique_count, 1)})
 
 if __name__ == '__main__':
     init_db()
