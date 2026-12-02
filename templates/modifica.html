@@ -649,7 +649,7 @@
                 </div>
                 <div>
                     <label>Categoria</label>
-                    <select name="categoria">
+                    <select name="categoria" id="categoriaSelect" onchange="toggleCopertura()">
                         <option value="torta" {% if o.categoria == 'torta' %}selected{% endif %}>Torta</option>
                         <option value="mignon" {% if o.categoria == 'mignon' %}selected{% endif %}>Mignon / Pasticceria</option>
                         <option value="salato" {% if o.categoria == 'salato' %}selected{% endif %}>Salato</option>
@@ -666,6 +666,11 @@
             <div style="margin-bottom: 16px;">
                 <label>Farcitura / Dettagli Interni</label>
                 <textarea name="farcitura" rows="2" placeholder="Crema, gocce di cioccolato, ecc...">{{ o.farcitura if o.farcitura else '' }}</textarea>
+            </div>
+
+            <div id="campoCopertura" style="display: {% if o.categoria and o.categoria|lower == 'torta' %}block{% else %}none{% endif %}; margin-bottom: 16px;">
+                <label>Copertura</label>
+                <textarea name="copertura" id="coperturaInput" rows="2" placeholder="Es: Panna, cioccolato fondente, pasta di zucchero, crema al burro...">{{ o.copertura if o.copertura else '' }}</textarea>
             </div>
 
             <div class="row">
@@ -826,6 +831,13 @@
             }
         }
 
+        function toggleCopertura() {
+            var cat = document.getElementById('categoriaSelect');
+            var campo = document.getElementById('campoCopertura');
+            if (!cat || !campo) return;
+            campo.style.display = (cat.value.toLowerCase() === 'torta') ? 'block' : 'none';
+        }
+
         function gestisciPagamento() {
             const tipoPagamento = document.getElementById('pagamento_tipo');
             const importoPagamento = document.getElementById('pagamento_importo');
@@ -847,6 +859,7 @@
         // Esegui al caricamento della pagina
         document.addEventListener('DOMContentLoaded', function() {
             toggleIndirizzo();
+            toggleCopertura();
             gestisciPagamento();
         });
     </script>

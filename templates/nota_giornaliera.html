@@ -428,6 +428,9 @@
                     {% if o.farcitura and o.categoria != 'Rinfresco' %}
                     <div class="td-gusto no-print"><strong>Gusto:</strong> {{ o.farcitura }}</div>
                     {% endif %}
+                    {% if o.copertura and o.categoria != 'Rinfresco' %}
+                    <div class="td-gusto no-print"><strong>Copertura:</strong> {{ o.copertura }}</div>
+                    {% endif %}
                 </td>
 
                 <td class="td-qta">
@@ -531,6 +534,12 @@
                 <div class="ng-field">
                     <span class="ng-label">🍰 Gusto</span>
                     <span class="ng-value">{{ o.farcitura }}</span>
+                </div>
+                {% endif %}
+                {% if o.copertura and o.categoria != 'Rinfresco' %}
+                <div class="ng-field">
+                    <span class="ng-label">🎨 Copertura</span>
+                    <span class="ng-value">{{ o.copertura }}</span>
                 </div>
                 {% endif %}
             </div>

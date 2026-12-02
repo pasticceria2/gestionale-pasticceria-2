@@ -780,6 +780,10 @@
                     <input type="text" name="torta_gusto[]" placeholder="Crema e fragoline..." value="{{ torta.gusto }}">
                 </div>
                 <div style="margin-top: 12px;">
+                    <label>Copertura</label>
+                    <input type="text" name="torta_copertura[]" placeholder="Panna, cioccolato, pasta di zucchero..." value="{{ torta.copertura or '' }}">
+                </div>
+                <div style="margin-top: 12px;">
                     <label>Note e Scritte</label>
                     <textarea name="torta_note[]" rows="2" placeholder="Scritte sulla torta...">{{ torta.note }}</textarea>
                 </div>
@@ -954,6 +958,10 @@
             <div style="margin-top: 12px;">
                 <label>Gusto e Farcitura</label>
                 <input type="text" name="torta_gusto[]" placeholder="Crema e fragoline...">
+            </div>
+            <div style="margin-top: 12px;">
+                <label>Copertura</label>
+                <input type="text" name="torta_copertura[]" placeholder="Panna, cioccolato, pasta di zucchero...">
             </div>
             <div style="margin-top: 12px;">
                 <label>Note e Scritte</label>

@@ -198,13 +198,14 @@ def init_db():
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS ordini (
                     id SERIAL PRIMARY KEY, cliente TEXT, telefono TEXT, negozio TEXT, tipo_dolce TEXT, 
-                    farcitura TEXT, kg DECIMAL, unita_misura TEXT, orario TIME, data_consegna DATE, 
+                    farcitura TEXT, copertura TEXT, kg DECIMAL, unita_misura TEXT, orario TIME, data_consegna DATE, 
                     descrizione TEXT, categoria TEXT, operatore TEXT, canale TEXT, 
                     modalita TEXT, indirizzo TEXT,
                     pagamento_tipo TEXT, pagamento_importo DECIMAL
                 );
             """)
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS farcitura TEXT; UPDATE ordini SET farcitura = '' WHERE farcitura IS NULL;")
+            cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS copertura TEXT; UPDATE ordini SET copertura = '' WHERE copertura IS NULL;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS descrizione TEXT; UPDATE ordini SET descrizione = '' WHERE descrizione IS NULL;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS stampato BOOLEAN DEFAULT FALSE;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS foto TEXT;")
@@ -776,7 +777,7 @@ def _parse_rinfresco(descrizione_completa):
                 items = [item.strip() for item in part.strip().split('|') if item.strip()]
                 if current_section == 'laboratorio':
                     for item in items:
-                        torta_data = {'tipo': '', 'qta': '', 'unita': '', 'gusto': '', 'note': ''}
+                        torta_data = {'tipo': '', 'qta': '', 'unita': '', 'gusto': '', 'copertura': '', 'note': ''}
                         qta_match = re.search(r'^(\d+[.,]?\d*)\s*([a-zA-Z]+)', item)
                         if qta_match:
                             torta_data['qta'] = qta_match.group(1).replace(',', '.')
@@ -788,6 +789,10 @@ def _parse_rinfresco(descrizione_completa):
                         if note_match:
                             torta_data['note'] = note_match.group(1).strip()
                             item_rest = item_rest[:note_match.start()].strip()
+                        copertura_match = re.search(r'COPERTURA:\s*(.*)', item_rest, re.IGNORECASE | re.DOTALL)
+                        if copertura_match:
+                            torta_data['copertura'] = copertura_match.group(1).strip()
+                            item_rest = item_rest[:copertura_match.start()].strip()
                         gusto_match = re.search(r'GUSTO:\s*(.*)', item_rest, re.IGNORECASE | re.DOTALL)
                         if gusto_match:
                             torta_data['gusto'] = gusto_match.group(1).strip()
@@ -960,7 +965,8 @@ def anteprima_ordine(id):
 
     dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     note_torta_generica = ""
-    farcitura_generica = o.get('farcitura', '').strip()
+    farcitura_generica = (o.get('farcitura') or '').strip()
+    copertura_generica = (o.get('copertura') or '').strip()
 
     if categoria == 'Rinfresco':
         dettagli_rinfresco = _parse_rinfresco(descrizione_completa)
@@ -971,6 +977,7 @@ def anteprima_ordine(id):
             o['unita_misura'] = torta_specifica.get('unita')
             note_torta_generica = torta_specifica.get('note')
             farcitura_generica = torta_specifica.get('gusto')
+            copertura_generica = torta_specifica.get('copertura') or ''
             dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     else:
         note_torta_generica = descrizione_completa
@@ -981,6 +988,7 @@ def anteprima_ordine(id):
         rinfresco=dettagli_rinfresco,
         note_torta=note_torta_generica,
         farcitura=farcitura_generica,
+        copertura=copertura_generica,
         torta_id=torta_id,
         anteprima=True
     )
@@ -1204,6 +1212,7 @@ def laboratorio_giorno(data):
                 item['kg'] = torta.get('qta') if torta.get('qta') else 0
                 item['unita_misura'] = torta.get('unita')
                 item['farcitura'] = torta.get('gusto')
+                item['copertura'] = torta.get('copertura')
                 item['descrizione'] = torta.get('note')
                 item['is_from_rinfresco'] = True 
                 items_per_laboratorio.append(item)
@@ -1254,7 +1263,8 @@ def stampa_ordine(id):
 
     dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     note_torta_generica = ""
-    farcitura_generica = o.get('farcitura', '').strip()
+    farcitura_generica = (o.get('farcitura') or '').strip()
+    copertura_generica = (o.get('copertura') or '').strip()
 
     if categoria == 'Rinfresco':
         dettagli_rinfresco = _parse_rinfresco(descrizione_completa)
@@ -1265,6 +1275,7 @@ def stampa_ordine(id):
             o['unita_misura'] = torta_specifica.get('unita')
             note_torta_generica = torta_specifica.get('note')
             farcitura_generica = torta_specifica.get('gusto')
+            copertura_generica = torta_specifica.get('copertura') or ''
             dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     else:
         note_torta_generica = descrizione_completa
@@ -1275,6 +1286,7 @@ def stampa_ordine(id):
         rinfresco=dettagli_rinfresco,
         note_torta=note_torta_generica,
         farcitura=farcitura_generica,
+        copertura=copertura_generica,
         torta_id=torta_id,
         anteprima=False
     )
@@ -1297,7 +1309,8 @@ def stampa_singola_debug(id):
 
     dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     note_torta_generica = ""
-    farcitura_generica = o.get('farcitura', '').strip()
+    farcitura_generica = (o.get('farcitura') or '').strip()
+    copertura_generica = (o.get('copertura') or '').strip()
 
     if categoria == 'Rinfresco':
         dettagli_rinfresco = _parse_rinfresco(descrizione_completa)
@@ -1308,6 +1321,7 @@ def stampa_singola_debug(id):
             o['unita_misura'] = torta_specifica.get('unita')
             note_torta_generica = torta_specifica.get('note')
             farcitura_generica = torta_specifica.get('gusto')
+            copertura_generica = torta_specifica.get('copertura') or ''
             dettagli_rinfresco = {'torte': [], 'salato': [], 'altro': []}
     else:
         note_torta_generica = descrizione_completa
@@ -1318,6 +1332,7 @@ def stampa_singola_debug(id):
         rinfresco=dettagli_rinfresco,
         note_torta=note_torta_generica,
         farcitura=farcitura_generica,
+        copertura=copertura_generica,
         torta_id=torta_id,
         anteprima=False
     )
@@ -1343,6 +1358,7 @@ def stampa_torta_rinfresco(id):
             'qta': o.get('kg'),
             'unita': o.get('unita_misura'),
             'gusto': o.get('farcitura'),
+            'copertura': o.get('copertura'),
             'note': '' 
         })
 
@@ -1370,10 +1386,11 @@ def modifica_ordine_form(id):
             foto_finale = old_ord.get('foto')
 
         foto_desc = d.get('foto_descrizione', '')
+        copertura_val = (d.get('copertura') or '').strip() if (d.get('categoria') or '').strip().lower() == 'torta' else ''
 
         query = """
             UPDATE ordini 
-            SET cliente=%s, telefono=%s, negozio=%s, tipo_dolce=%s, farcitura=%s, 
+            SET cliente=%s, telefono=%s, negozio=%s, tipo_dolce=%s, farcitura=%s, copertura=%s, 
                 kg=%s, unita_misura=%s, orario=%s, descrizione=%s, categoria=%s, 
                 pagamento_tipo=%s, pagamento_importo=%s, data_consegna=%s, modalita=%s, indirizzo=%s, canale=%s,
                 foto=%s, foto_descrizione=%s
@@ -1381,7 +1398,7 @@ def modifica_ordine_form(id):
         """
         params = (
             d.get('cliente'), d.get('telefono'), d.get('negozio'), d.get('tipo_dolce'), 
-            d.get('farcitura'), d.get('kg') or 0, d.get('unita_misura'), orario, 
+            d.get('farcitura'), copertura_val, d.get('kg') or 0, d.get('unita_misura'), orario, 
             d.get('descrizione'), d.get('categoria'), d.get('pagamento_tipo'), 
             d.get('pagamento_importo') or 0, d.get('data_consegna'), d.get('modalita'), d.get('indirizzo'), d.get('canale'),
             foto_finale, foto_desc, id
@@ -1414,6 +1431,7 @@ def salva_rinfresco_unico():
         quantita = d.getlist('torta_quantita[]')
         unita = d.getlist('torta_unita[]')
         gusti = d.getlist('torta_gusto[]') 
+        coperture = d.getlist('torta_copertura[]')
         note_torte = d.getlist('torta_note[]')
 
         desc_parts = []
@@ -1421,14 +1439,16 @@ def salva_rinfresco_unico():
 
         for i in range(len(tipi)):
             tipo = tipi[i].strip().upper()
-            qta = quantita[i].strip()
-            uni = unita[i].strip()
-            gusto = gusti[i].strip()
-            note = note_torte[i].strip()
+            qta = quantita[i].strip() if i < len(quantita) else ''
+            uni = unita[i].strip() if i < len(unita) else ''
+            gusto = gusti[i].strip() if i < len(gusti) else ''
+            copertura = coperture[i].strip() if i < len(coperture) else ''
+            note = note_torte[i].strip() if i < len(note_torte) else ''
 
             if tipo:
-                torta_str = f"{qta} {uni} {tipo}"
+                torta_str = f"{qta} {uni} {tipo}".strip()
                 if gusto: torta_str += f" GUSTO: {gusto}"
+                if copertura: torta_str += f" COPERTURA: {copertura}"
                 if note: torta_str += f" NOTE: {note}"
                 torte_strings.append(torta_str)
 
@@ -1514,6 +1534,7 @@ def modifica_rinfresco(id):
                     'qta': qta_str,
                     'unita': o.get('unita_misura') or 'Kg',
                     'gusto': o.get('farcitura') or '',
+                    'copertura': o.get('copertura') or '',
                     'note': desc
                 })
             elif cat == 'salato' and desc:
@@ -1539,6 +1560,7 @@ def salva_modifica_rinfresco(id):
         quantita = d.getlist('torta_quantita[]')
         unita = d.getlist('torta_unita[]')
         gusti = d.getlist('torta_gusto[]') 
+        coperture = d.getlist('torta_copertura[]')
         note_torte = d.getlist('torta_note[]')
 
         desc_parts = []
@@ -1549,11 +1571,13 @@ def salva_modifica_rinfresco(id):
             qta = quantita[i].strip() if i < len(quantita) else ''
             uni = unita[i].strip() if i < len(unita) else ''
             gusto = gusti[i].strip() if i < len(gusti) else ''
+            copertura = coperture[i].strip() if i < len(coperture) else ''
             note = note_torte[i].strip() if i < len(note_torte) else ''
 
             if tipo:
                 torta_str = f"{qta} {uni} {tipo}".strip()
                 if gusto: torta_str += f" GUSTO: {gusto}"
+                if copertura: torta_str += f" COPERTURA: {copertura}"
                 if note: torta_str += f" NOTE: {note}"
                 torte_strings.append(torta_str)
 
@@ -1646,19 +1670,20 @@ def aggiungi_ordine():
 
         foto_b64 = process_uploaded_image(request.files.get('foto'))
         foto_desc = d.get('foto_descrizione', '')
+        copertura_val = (d.get('copertura') or '').strip() if categoria.lower() == 'torta' else ''
 
         conn = get_db_connection()
         cur = conn.cursor()
         cur.execute("""
             INSERT INTO ordini (
-                cliente, telefono, negozio, tipo_dolce, farcitura, kg, unita_misura, 
+                cliente, telefono, negozio, tipo_dolce, farcitura, copertura, kg, unita_misura, 
                 orario, data_consegna, descrizione, categoria, operatore, canale, 
                 modalita, indirizzo, pagamento_tipo, pagamento_importo, foto, foto_descrizione
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
             RETURNING id
         """, (
             d.get('cliente'), d.get('telefono'), d.get('negozio'), d.get('tipo_dolce'), 
-            d.get('farcitura'), d.get('kg') or 0, d.get('unita_misura'), orario, 
+            d.get('farcitura'), copertura_val, d.get('kg') or 0, d.get('unita_misura'), orario, 
             d.get('data_consegna'), d.get('descrizione'), categoria, d.get('operatore'), 
             d.get('canale'), d.get('modalita'), d.get('indirizzo'), d.get('pagamento_tipo'), 
             d.get('pagamento_importo') or 0, foto_b64, foto_desc

@@ -126,6 +126,14 @@
                         </div>
                     </div>
                 {% endif %}
+                {% if torta.copertura %}
+                    <div class="notes-section">
+                        <span class="label">Copertura</span>
+                        <div class="notes-text" style="font-size: 1.2rem; color: #000; white-space: pre-line; font-weight: 700;">
+                            {{ torta.copertura }}
+                        </div>
+                    </div>
+                {% endif %}
                 {% if torta.note %}
                     <div class="notes-section">
                         <span class="label">Note e Scritte</span>
@@ -179,6 +187,15 @@
             <span class="label" style="color: #000; border-bottom: 1px solid #ccc; margin-bottom: 5px;">Farcitura / Dettagli Interni</span>
             <div class="notes-text" style="font-size: 1.2rem; color: #000; white-space: pre-line; font-weight: 700;">
                 {{ farcitura }}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if copertura and copertura.strip() and copertura != 'None' %}
+        <div class="notes-section" style="border: 1.5px solid #000; background-color: #f8fafc; margin-bottom: 10px;">
+            <span class="label" style="color: #000; border-bottom: 1px solid #ccc; margin-bottom: 5px;">Copertura</span>
+            <div class="notes-text" style="font-size: 1.2rem; color: #000; white-space: pre-line; font-weight: 700;">
+                {{ copertura }}
             </div>
         </div>
         {% endif %}

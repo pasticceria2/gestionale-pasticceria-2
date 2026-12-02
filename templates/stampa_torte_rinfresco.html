@@ -96,6 +96,15 @@
     </div>
     {% endif %}
 
+    {% if torta.copertura %}
+    <div class="notes-section">
+        <span class="label">Copertura</span>
+        <div class="notes-text" style="font-size: 1.2rem; color: #000; font-weight: 700;">
+            {{ torta.copertura.replace('\n', '<br>') | safe }}
+        </div>
+    </div>
+    {% endif %}
+
     {% if torta.note %}
     <div class="notes-section">
         <span class="label">Note e Scritte</span>

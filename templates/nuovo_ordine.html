@@ -873,7 +873,7 @@
             <div class="row">
                 <div>
                     <label>Categoria</label>
-                    <select name="categoria" required>
+                    <select name="categoria" id="categoriaSelect" onchange="toggleCopertura()" required>
                         <option value="" disabled selected>Seleziona categoria</option>
                         <option value="torta">Torta</option>
                         <option value="mignon">Mignon / Pasticceria</option>
@@ -921,6 +921,11 @@
             <div style="margin-bottom: 16px;">
                 <label>Farcitura / Dettagli</label>
                 <textarea name="farcitura" rows="2" placeholder="Es: Crema chantilly e fragoline di bosco, Prosciutto crudo..."></textarea>
+            </div>
+
+            <div id="campoCopertura" style="display: none; margin-bottom: 16px;">
+                <label>Copertura</label>
+                <textarea name="copertura" id="coperturaInput" rows="2" placeholder="Es: Panna, cioccolato fondente, pasta di zucchero, crema al burro..."></textarea>
             </div>
 
             <div class="row">
@@ -1119,6 +1124,13 @@
                     negozioSelect.value = "";
                 }
             }
+        }
+
+        function toggleCopertura() {
+            var cat = document.getElementById('categoriaSelect');
+            var campo = document.getElementById('campoCopertura');
+            if (!cat || !campo) return;
+            campo.style.display = (cat.value.toLowerCase() === 'torta') ? 'block' : 'none';
         }
 
         function gestisciPagamento() {
@@ -1377,6 +1389,7 @@
             }
 
             // Verifica iniziale se campi precompilati
+            toggleCopertura();
             if (dataInput && orarioInput && dataInput.value && orarioInput.value) {
                 setTimeout(verificaLimiteOrdiniOrario, 300);
             }

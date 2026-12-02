@@ -392,10 +392,17 @@
                 {% endif %}
             </div>
 
+            {% if o.categoria != 'Rinfresco' and o.copertura %}
+            <div class="info-row" style="margin-top: 6px; font-size: 0.85rem;">
+                <span class="label">Copertura</span>
+                <span class="valore">{{ o.copertura }}</span>
+            </div>
+            {% endif %}
+
             {% if o.descrizione %}
             {% if o.categoria == 'Rinfresco' %}
             <div class="info-row" style="margin-top: 10px; padding: 10px; background: #ffffff; border-radius: 6px; font-size: 0.9rem; border: 1px solid #e2e8f0; line-height: 1.5; color: #1e293b;">
-                {{ o.descrizione.replace('LABORATORIO:', '').replace('SALATO:', '').replace('ALTRO:', '').replace('NOTE:', '').replace('GUSTO:', '').replace('|', '<br>').replace('\n', '<br>') | safe }}
+                {{ o.descrizione.replace('LABORATORIO:', '').replace('SALATO:', '').replace('ALTRO:', '').replace('NOTE:', '').replace('COPERTURA:', 'Copertura:').replace('GUSTO:', '').replace('|', '<br>').replace('\n', '<br>') | safe }}
             </div>
             {% else %}
             <div class="info-row" style="margin-top: 10px; padding: 8px; background: #ffffff; border-radius: 5px; font-size: 0.85rem; border-left: 3px solid #e2e8f0;">
