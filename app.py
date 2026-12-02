@@ -63,7 +63,11 @@ def inject_user_context():
         try:
             conn = get_db_connection()
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) AS c FROM piano_ferie WHERE confermato = FALSE AND COALESCE(rifiutato, FALSE) = FALSE")
+            first_day_curr_month = now_italy().date().replace(day=1)
+            cur.execute(
+                "SELECT COUNT(*) AS c FROM piano_ferie WHERE confermato = FALSE AND COALESCE(rifiutato, FALSE) = FALSE AND data_fine >= %s",
+                (first_day_curr_month,)
+            )
             row = cur.fetchone()
             cur.close()
             conn.close()
@@ -2062,8 +2066,10 @@ def piano_ferie():
 
     cal = calendar.Calendar(firstweekday=0)
     month_dates = cal.monthdatescalendar(anno, mese)
-    min_date = month_dates[0][0]
-    max_date = month_dates[-1][-1]
+    first_day_month = date(anno, mese, 1)
+    last_day_month = date(anno, mese, calendar.monthrange(anno, mese)[1])
+    now_date = now_curr.date()
+    is_past_month = (anno, mese) < (now_date.year, now_date.month)
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -2097,23 +2103,29 @@ def piano_ferie():
         SELECT * FROM piano_ferie 
         WHERE data_inizio <= %s AND data_fine >= %s
         ORDER BY data_inizio ASC, nome ASC
-    """, (max_date, min_date))
+    """, (last_day_month, first_day_month))
     ferie_all = cur.fetchall()
 
-    # Query TUTTE le richieste da mostrare nell'elenco
-    cur.execute("""
-        SELECT * FROM piano_ferie 
-        ORDER BY 
-            CASE WHEN NOT COALESCE(confermato, FALSE) AND NOT COALESCE(rifiutato, FALSE) THEN 0 ELSE 1 END,
-            data_inizio DESC,
-            nome ASC
-    """)
+    # Mesi precedenti: archivio del singolo mese; mese corrente/futuro: esclude i mesi già passati
+    if is_past_month:
+        cur.execute("""
+            SELECT * FROM piano_ferie 
+            WHERE data_inizio <= %s AND data_fine >= %s
+            ORDER BY 
+                CASE WHEN NOT COALESCE(confermato, FALSE) AND NOT COALESCE(rifiutato, FALSE) THEN 0 ELSE 1 END,
+                data_inizio DESC,
+                nome ASC
+        """, (last_day_month, first_day_month))
+    else:
+        cur.execute("""
+            SELECT * FROM piano_ferie 
+            WHERE data_fine >= %s
+            ORDER BY 
+                CASE WHEN NOT COALESCE(confermato, FALSE) AND NOT COALESCE(rifiutato, FALSE) THEN 0 ELSE 1 END,
+                data_inizio DESC,
+                nome ASC
+        """, (first_day_month,))
     tutte_ferie_raw = cur.fetchall()
-
-    # Conteggio totale richieste in attesa (su tutti i mesi)
-    cur.execute("SELECT COUNT(*) AS c FROM piano_ferie WHERE confermato = FALSE AND COALESCE(rifiutato, FALSE) = FALSE")
-    row_attesa = cur.fetchone()
-    conteggio_attesa_totale = (row_attesa['c'] or 0) if row_attesa else 0
 
     cur.execute("SELECT DISTINCT nome FROM piano_ferie ORDER BY nome ASC")
     dipendenti_rows = cur.fetchall()
@@ -2142,7 +2154,7 @@ def piano_ferie():
     for sett in month_dates:
         settimana_list = []
         for g in sett:
-            g_ferie = [f for f in ferie_filtrate if f['data_inizio'] <= g <= f['data_fine']]
+            g_ferie = [f for f in ferie_filtrate if f['data_inizio'] <= g <= f['data_fine']] if g.month == mese else []
             ostia_count = sum(1 for f in g_ferie if f['sede'].strip().lower() == 'ostia' and f.get('confermato'))
             palocco_count = sum(1 for f in g_ferie if f['sede'].strip().lower() in ['palocco', 'secondo negozio'] and f.get('confermato'))
             # Non contare i rifiutati nel contatore "In Attesa"
@@ -2194,9 +2206,6 @@ def piano_ferie():
                 'has_conflict': (ostia_count > 1 or palocco_count > 1)
             })
         tabellone.append(settimana_list)
-
-    first_day_month = date(anno, mese, 1)
-    last_day_month = date(anno, mese, calendar.monthrange(anno, mese)[1])
 
     mesi = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"]
 
@@ -2253,13 +2262,14 @@ def piano_ferie():
         filtro_sede=filtro_sede,
         conteggio_ostia=len(conteggio_ostia_mese),
         conteggio_palocco=len(conteggio_palocco_mese),
-        conteggio_attesa=conteggio_attesa_totale,
+        conteggio_attesa=len(richieste_in_attesa),
         elenco_ferie_mese=elenco_richieste,
         elenco_richieste=elenco_richieste,
         richieste_in_attesa=richieste_in_attesa,
         dipendenti_suggeriti=dipendenti_suggeriti,
         can_manage_ferie=can_manage_ferie,
-        curr_username=curr_username
+        curr_username=curr_username,
+        is_past_month=is_past_month
     )
 
 @app.route('/piano-ferie/salva', methods=['POST'])
@@ -2601,7 +2611,11 @@ def api_piano_ferie_notifiche():
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) AS c FROM piano_ferie WHERE confermato = FALSE AND COALESCE(rifiutato, FALSE) = FALSE")
+        first_day_curr_month = now_italy().date().replace(day=1)
+        cur.execute(
+            "SELECT COUNT(*) AS c FROM piano_ferie WHERE confermato = FALSE AND COALESCE(rifiutato, FALSE) = FALSE AND data_fine >= %s",
+            (first_day_curr_month,)
+        )
         row = cur.fetchone()
         cur.close()
         conn.close()

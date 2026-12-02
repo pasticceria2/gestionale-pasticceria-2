@@ -1604,7 +1604,11 @@
                     Registro Richieste (Ferie, Cambi Turno, Malattia)
                 </h3>
                 <span style="font-size: 0.8rem; color: #64748b; font-weight: 600;">
-                    Tutte le richieste registrate su qualsiasi mese • Le richieste in attesa sono in cima
+                    {% if is_past_month %}
+                        <i class="fa-solid fa-box-archive"></i> Archivio richieste di {{ mese_nome }} {{ anno }}
+                    {% else %}
+                        Richieste da {{ mese_nome }} {{ anno }} in poi (mesi precedenti archiviati) • Le richieste in attesa sono in cima
+                    {% endif %}
                 </span>
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -1615,9 +1619,11 @@
                     <button type="button" class="tbl-filter-pill pill-warning" onclick="filterByStatus('attesa', this)">
                         In Attesa <span class="pill-count">{{ richieste_in_attesa|length }}</span>
                     </button>
+                    {% if not is_past_month %}
                     <button type="button" class="tbl-filter-pill pill-month" onclick="filterByStatus('mese-corrente', this)">
                         Mese di {{ mese_nome }}
                     </button>
+                    {% endif %}
                     <button type="button" class="tbl-filter-pill pill-success" onclick="filterByStatus('confermato', this)">
                         Confermate
                     </button>
@@ -1768,7 +1774,11 @@
                     <tr class="empty-row">
                         <td colspan="7" style="text-align: center; color: #94a3b8; padding: 24px;">
                             <i class="fa-solid fa-umbrella-beach" style="font-size: 1.8rem; margin-bottom: 8px; display: block;"></i>
-                            Nessuna richiesta registrata. Clicca su un giorno o su "+ Inserisci Richiesta" per aggiungere.
+                            {% if is_past_month %}
+                                Nessuna richiesta archiviata per {{ mese_nome }} {{ anno }}.
+                            {% else %}
+                                Nessuna richiesta registrata per {{ mese_nome }} {{ anno }} o mesi successivi. Clicca su un giorno o su "+ Inserisci Richiesta" per aggiungere.
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
