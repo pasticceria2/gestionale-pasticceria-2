@@ -469,6 +469,10 @@
                     <div class="note-foto">Foto: {{ o.foto_descrizione }}</div>
                     {% endif %}
 
+                    {% if o.altre_note_prenotazione and o.altre_note_prenotazione.strip() %}
+                    <div class="note-desc" style="color:#92400e;"><strong>Altre note:</strong> {{ o.altre_note_prenotazione }}</div>
+                    {% endif %}
+
                     {% if o.pagamento_tipo %}
                     <div class="badge-saldo {% if o.pagamento_tipo in ['Saldato', 'Saldo'] %}badge-saldato{% elif o.pagamento_tipo == 'Acconto' %}badge-acconto{% else %}badge-altro{% endif %}">
                         {% if o.pagamento_tipo in ['Saldato', 'Saldo'] %}[Saldato]
@@ -543,7 +547,7 @@
                 </div>
                 {% endif %}
             </div>
-            {% set has_notes = (o.descrizione or (o.modalita == 'Consegna' and o.indirizzo) or o.foto_descrizione or o.pagamento_tipo) %}
+            {% set has_notes = (o.descrizione or o.altre_note_prenotazione or (o.modalita == 'Consegna' and o.indirizzo) or o.foto_descrizione or o.pagamento_tipo) %}
             {% if has_notes %}
             <div class="ng-card-notes">
                 {% if o.categoria == 'Rinfresco' and o.descrizione %}
@@ -551,6 +555,9 @@
 ', '<br>') | safe }}
                 {% elif o.descrizione %}
                     📝 {{ o.descrizione }}
+                {% endif %}
+                {% if o.altre_note_prenotazione and o.altre_note_prenotazione.strip() %}
+                    <div style="color:#92400e;font-weight:600;margin-top:4px;">📋 Altre note: {{ o.altre_note_prenotazione }}</div>
                 {% endif %}
                 {% if o.modalita == 'Consegna' and o.indirizzo %}
                     <div style="color:#15803d;font-weight:600;margin-top:4px;">📬 {{ o.indirizzo }}</div>

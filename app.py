@@ -201,11 +201,13 @@ def init_db():
                     farcitura TEXT, copertura TEXT, kg DECIMAL, unita_misura TEXT, orario TIME, data_consegna DATE, 
                     descrizione TEXT, categoria TEXT, operatore TEXT, canale TEXT, 
                     modalita TEXT, indirizzo TEXT,
-                    pagamento_tipo TEXT, pagamento_importo DECIMAL
+                    pagamento_tipo TEXT, pagamento_importo DECIMAL,
+                    altre_note_prenotazione TEXT
                 );
             """)
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS farcitura TEXT; UPDATE ordini SET farcitura = '' WHERE farcitura IS NULL;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS copertura TEXT; UPDATE ordini SET copertura = '' WHERE copertura IS NULL;")
+            cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS altre_note_prenotazione TEXT; UPDATE ordini SET altre_note_prenotazione = '' WHERE altre_note_prenotazione IS NULL;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS descrizione TEXT; UPDATE ordini SET descrizione = '' WHERE descrizione IS NULL;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS stampato BOOLEAN DEFAULT FALSE;")
             cur.execute("ALTER TABLE ordini ADD COLUMN IF NOT EXISTS foto TEXT;")
@@ -1387,13 +1389,14 @@ def modifica_ordine_form(id):
 
         foto_desc = d.get('foto_descrizione', '')
         copertura_val = (d.get('copertura') or '').strip() if (d.get('categoria') or '').strip().lower() == 'torta' else ''
+        altre_note_val = (d.get('altre_note_prenotazione') or '').strip() if (d.get('categoria') or '').strip().lower() == 'torta' else ''
 
         query = """
             UPDATE ordini 
             SET cliente=%s, telefono=%s, negozio=%s, tipo_dolce=%s, farcitura=%s, copertura=%s, 
                 kg=%s, unita_misura=%s, orario=%s, descrizione=%s, categoria=%s, 
                 pagamento_tipo=%s, pagamento_importo=%s, data_consegna=%s, modalita=%s, indirizzo=%s, canale=%s,
-                foto=%s, foto_descrizione=%s
+                foto=%s, foto_descrizione=%s, altre_note_prenotazione=%s
             WHERE id=%s
         """
         params = (
@@ -1401,7 +1404,7 @@ def modifica_ordine_form(id):
             d.get('farcitura'), copertura_val, d.get('kg') or 0, d.get('unita_misura'), orario, 
             d.get('descrizione'), d.get('categoria'), d.get('pagamento_tipo'), 
             d.get('pagamento_importo') or 0, d.get('data_consegna'), d.get('modalita'), d.get('indirizzo'), d.get('canale'),
-            foto_finale, foto_desc, id
+            foto_finale, foto_desc, altre_note_val, id
         )
         cur.execute(query, params)
         conn.commit()
@@ -1469,14 +1472,15 @@ def salva_rinfresco_unico():
 
         foto_b64 = process_uploaded_image(request.files.get('foto'))
         foto_desc = d.get('foto_descrizione', '')
+        altre_note_val = (d.get('altre_note_prenotazione') or '').strip() if torte_strings else ''
 
         conn = get_db_connection()
         cur = conn.cursor()
         cur.execute("""
             INSERT INTO ordini (cliente, telefono, negozio, data_consegna, orario, operatore, modalita, indirizzo, 
                               canale, categoria, tipo_dolce, kg, unita_misura, farcitura, descrizione, 
-                              pagamento_tipo, pagamento_importo, foto, foto_descrizione)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Rinfresco', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                              pagamento_tipo, pagamento_importo, foto, foto_descrizione, altre_note_prenotazione)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'Rinfresco', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (
             d.get('cliente'), d.get('telefono'), d.get('negozio'), d.get('data_consegna'), orario,
             d.get('operatore'), d.get('modalita'), d.get('indirizzo'), d.get('canale'),
@@ -1486,7 +1490,7 @@ def salva_rinfresco_unico():
             '',
             descrizione_finale, 
             d.get('pagamento_tipo'), d.get('pagamento_importo') or 0,
-            foto_b64, foto_desc
+            foto_b64, foto_desc, altre_note_val
         ))
         save_or_update_client(cur, d.get('cliente'), d.get('telefono'))
         conn.commit()
@@ -1618,6 +1622,7 @@ def salva_modifica_rinfresco(id):
             foto_finale = old_ord.get('foto')
 
         foto_desc = d.get('foto_descrizione', '')
+        altre_note_val = (d.get('altre_note_prenotazione') or '').strip() if torte_strings else ''
 
         indirizzo_finale = d.get('indirizzo') or d.get('indirizzo_consegna') or ''
 
@@ -1626,14 +1631,14 @@ def salva_modifica_rinfresco(id):
             SET cliente=%s, telefono=%s, negozio=%s, data_consegna=%s, orario=%s, 
                 operatore=%s, modalita=%s, indirizzo=%s, categoria='Rinfresco', tipo_dolce=%s, kg=%s, unita_misura=%s, farcitura=%s,
                 descrizione=%s, pagamento_tipo=%s, pagamento_importo=%s, canale=%s,
-                foto=%s, foto_descrizione=%s
+                foto=%s, foto_descrizione=%s, altre_note_prenotazione=%s
             WHERE id=%s
         """, (
             d.get('cliente'), d.get('telefono'), d.get('negozio'), d.get('data_consegna'), 
             orario, d.get('operatore'), d.get('modalita'), indirizzo_finale,
             'RINFRESCO COMPLETO', 0, '', '',
             descrizione_nuova, d.get('pagamento_tipo'), importo, d.get('canale'),
-            foto_finale, foto_desc, id
+            foto_finale, foto_desc, altre_note_val, id
         ))
         save_or_update_client(cur, d.get('cliente'), d.get('telefono'))
         conn.commit()
@@ -1671,6 +1676,7 @@ def aggiungi_ordine():
         foto_b64 = process_uploaded_image(request.files.get('foto'))
         foto_desc = d.get('foto_descrizione', '')
         copertura_val = (d.get('copertura') or '').strip() if categoria.lower() == 'torta' else ''
+        altre_note_val = (d.get('altre_note_prenotazione') or '').strip() if categoria.lower() == 'torta' else ''
 
         conn = get_db_connection()
         cur = conn.cursor()
@@ -1678,15 +1684,15 @@ def aggiungi_ordine():
             INSERT INTO ordini (
                 cliente, telefono, negozio, tipo_dolce, farcitura, copertura, kg, unita_misura, 
                 orario, data_consegna, descrizione, categoria, operatore, canale, 
-                modalita, indirizzo, pagamento_tipo, pagamento_importo, foto, foto_descrizione
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
+                modalita, indirizzo, pagamento_tipo, pagamento_importo, foto, foto_descrizione, altre_note_prenotazione
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) 
             RETURNING id
         """, (
             d.get('cliente'), d.get('telefono'), d.get('negozio'), d.get('tipo_dolce'), 
             d.get('farcitura'), copertura_val, d.get('kg') or 0, d.get('unita_misura'), orario, 
             d.get('data_consegna'), d.get('descrizione'), categoria, d.get('operatore'), 
             d.get('canale'), d.get('modalita'), d.get('indirizzo'), d.get('pagamento_tipo'), 
-            d.get('pagamento_importo') or 0, foto_b64, foto_desc
+            d.get('pagamento_importo') or 0, foto_b64, foto_desc, altre_note_val
         ))
         nuovo_id = cur.fetchone()['id']
         save_or_update_client(cur, d.get('cliente'), d.get('telefono'))

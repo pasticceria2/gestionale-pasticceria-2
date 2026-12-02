@@ -114,6 +114,15 @@
     </div>
     {% endif %}
 
+    {% if o.altre_note_prenotazione and o.altre_note_prenotazione.strip() and o.altre_note_prenotazione != 'None' %}
+    <div class="notes-section" style="border: 1.5px solid #000; background-color: #fffbeb;">
+        <span class="label" style="color: #000; border-bottom: 1px solid #ccc; margin-bottom: 5px;">Eventuali altre note della prenotazione</span>
+        <div class="notes-text" style="font-size: 1.15rem; color: #000; font-weight: 700;">
+            {{ o.altre_note_prenotazione.replace('\n', '<br>') | safe }}
+        </div>
+    </div>
+    {% endif %}
+
 </div>
 {% endfor %}
 

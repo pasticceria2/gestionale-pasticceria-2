@@ -411,6 +411,12 @@
             {% endif %}
             {% endif %}
 
+            {% if o.altre_note_prenotazione and o.altre_note_prenotazione.strip() %}
+            <div class="info-row" style="margin-top: 8px; padding: 8px; background: #fffbeb; border-radius: 5px; font-size: 0.85rem; border-left: 3px solid #f59e0b;">
+                <strong style="color: #92400e;">📝 Eventuali altre note della prenotazione:</strong> {{ o.altre_note_prenotazione }}
+            </div>
+            {% endif %}
+
             {% if o.foto or o.foto_descrizione %}
             <div class="info-row" style="margin-top: 8px; padding: 8px; background: #faf5ff; border-radius: 5px; font-size: 0.85rem; border-left: 3px solid #a855f7; display: flex; gap: 10px; align-items: center;">
                 {% if o.foto %}

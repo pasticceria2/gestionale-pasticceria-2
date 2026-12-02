@@ -172,6 +172,15 @@
         </div>
         {% endif %}
 
+        {% if rinfresco.torte and o.altre_note_prenotazione and o.altre_note_prenotazione.strip() and o.altre_note_prenotazione != 'None' %}
+        <div class="notes-section" style="border: 1.5px solid #000; background-color: #fffbeb; margin-top: 12px;">
+            <span class="label" style="color: #000; border-bottom: 1px solid #ccc; margin-bottom: 5px;">Eventuali altre note della prenotazione</span>
+            <div class="notes-text" style="font-size: 1.15rem; color: #000; white-space: pre-line; font-weight: 700;">
+                {{ o.altre_note_prenotazione }}
+            </div>
+        </div>
+        {% endif %}
+
     {% else %}
         {# Original Layout for other orders #}
         <div class="order-details">
@@ -224,6 +233,15 @@
             <span class="label">NOTE / SCRITTE</span>
             <div class="notes-text">
                 {{ o.descrizione }}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if o.altre_note_prenotazione and o.altre_note_prenotazione.strip() and o.altre_note_prenotazione != 'None' %}
+        <div class="notes-section" style="border: 1.5px solid #000; background-color: #fffbeb; margin-bottom: 10px;">
+            <span class="label" style="color: #000; border-bottom: 1px solid #ccc; margin-bottom: 5px;">Eventuali altre note della prenotazione</span>
+            <div class="notes-text" style="font-size: 1.15rem; color: #000; white-space: pre-line; font-weight: 700;">
+                {{ o.altre_note_prenotazione }}
             </div>
         </div>
         {% endif %}

@@ -275,6 +275,96 @@
                 0 10px 20px -3px rgba(168, 85, 247, 0.16);
         }
 
+        /* PANNELLO 3D: ALTRE NOTE PRENOTAZIONE (TENDINA) */
+        .sezione-altre-note-container {
+            margin-bottom: 22px;
+        }
+        .altre-note-tendina-toggle {
+            background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 100%);
+            border: 2px solid #fcd34d;
+            border-radius: 16px;
+            padding: 14px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+            box-shadow:
+                inset 0 1.5px 1px rgba(255, 255, 255, 0.9),
+                0 4px 0 #f59e0b,
+                0 6px 14px rgba(245, 158, 11, 0.14);
+            transition: all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .altre-note-tendina-toggle:hover {
+            transform: translateY(-2px);
+            border-color: #f59e0b;
+            box-shadow:
+                inset 0 1.5px 1px rgba(255, 255, 255, 1),
+                0 6px 0 #f59e0b,
+                0 10px 18px rgba(245, 158, 11, 0.22);
+        }
+        .altre-note-tendina-toggle:active {
+            transform: translateY(2px);
+            box-shadow: inset 0 2px 3px rgba(0,0,0,0.1), 0 1px 0 #f59e0b;
+        }
+        .altre-note-tendina-toggle.is-open {
+            border-bottom-left-radius: 4px;
+            border-bottom-right-radius: 4px;
+            box-shadow: inset 0 2px 2px rgba(0,0,0,0.04), 0 2px 0 #f59e0b;
+        }
+        .altre-note-tendina-toggle .toggle-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 800;
+            color: #92400e;
+            font-size: 0.96rem;
+            font-family: 'Outfit', 'Inter', sans-serif;
+            flex-wrap: wrap;
+        }
+        .altre-note-tendina-toggle .toggle-action {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 0.84rem;
+            color: #b45309;
+            flex-shrink: 0;
+        }
+        .altre-note-tendina-toggle .toggle-chevron {
+            transition: transform 0.25s ease;
+            display: inline-block;
+        }
+        .altre-note-tendina-toggle.is-open .toggle-chevron {
+            transform: rotate(180deg);
+        }
+        .altre-note-badge-attached {
+            background: #10b981;
+            color: #ffffff;
+            font-size: 0.68rem;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            letter-spacing: 0.02em;
+        }
+        .sezione-altre-note-collapsible {
+            background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 100%);
+            border: 2px solid #fcd34d;
+            border-top: none;
+            border-bottom-left-radius: 18px;
+            border-bottom-right-radius: 18px;
+            padding: 18px;
+            box-shadow:
+                inset 0 1px 1px rgba(255, 255, 255, 0.8),
+                0 4px 0 #f59e0b,
+                0 10px 20px -3px rgba(245, 158, 11, 0.16);
+            animation: slideDownFade 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
         /* PANNELLO 3D: STATO PAGAMENTO */
         .sezione-pagamento { 
             background: linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 100%); 
@@ -949,6 +1039,28 @@
                 <textarea name="descrizione" rows="2" placeholder="Es: Scritta 'Buon Compleanno Marco' in cioccolato fondente"></textarea>
             </div>
 
+            <!-- Sezione Eventuali altre note della prenotazione 3D (Menu a tendina, solo Torta) -->
+            <div class="sezione-altre-note-container" id="sezioneAltreNoteContainer" style="display: none;">
+                <div class="altre-note-tendina-toggle" onclick="toggleAltreNoteSection()" id="altreNoteToggleBtn">
+                    <div class="toggle-title">
+                        <span>📝</span>
+                        <span>Eventuali altre note della prenotazione</span>
+                        <span id="altreNoteToggleBadge" class="altre-note-badge-attached" style="display: none;">✓ Nota inserita</span>
+                    </div>
+                    <div class="toggle-action">
+                        <span id="altreNoteToggleLabelText">Inserisci altre note</span>
+                        <span class="toggle-chevron" id="altreNoteChevron">▾</span>
+                    </div>
+                </div>
+
+                <div class="sezione-altre-note-collapsible" id="sezioneAltreNoteCorpo" style="display: none;">
+                    <label style="color: #92400e; font-weight: 800; margin-bottom: 10px; font-size: 0.9rem; display: block;">
+                        Eventuali altre note della prenotazione
+                    </label>
+                    <textarea name="altre_note_prenotazione" id="altreNoteInput" rows="3" placeholder="Es: Colori particolari o altre indicazioni che non riguardano la farcitura o la ricopertura..." oninput="aggiornaBadgeAltreNote()" style="background: #ffffff; border-color: #fcd34d;"></textarea>
+                </div>
+            </div>
+
             <!-- Sezione Allegato Foto e Descrizione Foto 3D (Menu a tendina) -->
             <div class="sezione-foto-container">
                 <div class="foto-tendina-toggle" onclick="toggleFotoSection()" id="fotoToggleBtn">
@@ -1129,8 +1241,33 @@
         function toggleCopertura() {
             var cat = document.getElementById('categoriaSelect');
             var campo = document.getElementById('campoCopertura');
-            if (!cat || !campo) return;
-            campo.style.display = (cat.value.toLowerCase() === 'torta') ? 'block' : 'none';
+            var noteContainer = document.getElementById('sezioneAltreNoteContainer');
+            var isTorta = cat && (cat.value.toLowerCase() === 'torta');
+            if (campo) campo.style.display = isTorta ? 'block' : 'none';
+            if (noteContainer) noteContainer.style.display = isTorta ? 'block' : 'none';
+        }
+
+        function toggleAltreNoteSection() {
+            const corpo = document.getElementById('sezioneAltreNoteCorpo');
+            const btn = document.getElementById('altreNoteToggleBtn');
+            const label = document.getElementById('altreNoteToggleLabelText');
+            if (!corpo) return;
+            if (corpo.style.display === 'none' || corpo.style.display === '') {
+                corpo.style.display = 'block';
+                if (btn) btn.classList.add('is-open');
+                if (label) label.textContent = 'Chiudi';
+            } else {
+                corpo.style.display = 'none';
+                if (btn) btn.classList.remove('is-open');
+                if (label) label.textContent = 'Inserisci altre note';
+            }
+        }
+
+        function aggiornaBadgeAltreNote() {
+            const input = document.getElementById('altreNoteInput');
+            const badge = document.getElementById('altreNoteToggleBadge');
+            if (!input || !badge) return;
+            badge.style.display = input.value.trim() ? 'inline-flex' : 'none';
         }
 
         function gestisciPagamento() {
