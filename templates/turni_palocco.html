@@ -95,6 +95,10 @@
         .slot-extra-badge{font-size:0.5rem;font-weight:900;background:#fef08a;color:#854d0e;padding:1px 4px;border-radius:4px;margin-left:4px;vertical-align:middle;}
         .btn-add-persona{width:100%;background:#f0fdf4;border:1.5px dashed #86efac;border-radius:8px;padding:4px 6px;font-size:0.65rem;font-weight:800;color:#15803d;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;transition:all .15s;font-family:inherit;margin-top:auto;}
         .btn-add-persona:hover{background:#dcfce7;border-color:#22c55e;transform:translateY(-1px);}
+        .day-riposo-pill{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:7px;padding:3px 6px;font-size:0.62rem;font-weight:700;color:#64748b;display:flex;align-items:center;gap:4px;flex-wrap:wrap;line-height:1.2;}
+        .day-riposo-pill i{color:#94a3b8;font-size:0.58rem;}
+        .m-riposo-pill{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:9px;padding:6px 10px;font-size:0.76rem;font-weight:700;color:#475569;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+        .m-riposo-pill i{color:#64748b;}
 
         /* MODAL */
         .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.65);backdrop-filter:blur(5px);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px;}
@@ -341,6 +345,11 @@
                                         {% endif %}
                                         {% endfor %}
                                     </div>
+                                    {% if martedi_aperto and giorno.riposo_nomi %}
+                                    <div class="m-riposo-pill">
+                                        <i class="fa-solid fa-mug-hot"></i> Riposo: <strong>{{ giorno.riposo_nomi|join(', ') }}</strong>
+                                    </div>
+                                    {% endif %}
                                     <button type="button" class="btn-add-persona-mobile" onclick="openAddPersonaModal('{{ giorno.data }}', '{{ giorno.numero }} {{ mese_nome }}')">
                                         <i class="fa-solid fa-plus"></i> Aggiungi persona a {{ dow_nomi_completi[giorno.dow] }} {{ giorno.numero }}
                                     </button>
@@ -414,6 +423,11 @@
                                         </div>
                                         {% endif %}
                                         {% endfor %}
+                                        {% if martedi_aperto and giorno.riposo_nomi %}
+                                        <div class="day-riposo-pill" title="A riposo oggi">
+                                            <i class="fa-solid fa-mug-hot"></i> Riposo: <strong>{{ giorno.riposo_nomi|join(', ') }}</strong>
+                                        </div>
+                                        {% endif %}
                                         <button type="button" class="btn-add-persona" onclick="openAddPersonaModal('{{ giorno.data }}', '{{ giorno.numero }} {{ mese_nome }}')">
                                             <i class="fa-solid fa-plus"></i> Aggiungi persona
                                         </button>
@@ -741,8 +755,18 @@
         });
     }
 
+    const HA_TURNI={{ 'true' if ha_turni_generati else 'false' }};
     function aggiornaConfig(){
         const ma=document.getElementById('toggleMartedi').checked;
+        if(HA_TURNI){
+            if(confirm('Vuoi rigenerare subito i turni Palocco di {{ mese_nome }} {{ anno }} con '+(ma?'"Martedì aperto" (riposi a rotazione)':'\"Martedì chiuso\"')+'?')){
+                fetch('/turni-palocco/genera',{
+                    method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({anno:ANNO,mese:MESE,martedi_aperto:ma})
+                }).then(r=>r.json()).then(d=>{ if(d.ok) location.reload(); });
+                return;
+            }
+        }
         fetch('/turni-palocco/config',{
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({anno:ANNO,mese:MESE,martedi_aperto:ma})
