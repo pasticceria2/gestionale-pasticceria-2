@@ -6,7 +6,7 @@
     <title>Calendario Ordini</title>
     <link rel="manifest" href="/static/manifest.json">
     <meta name="theme-color" content="#1e293b"/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Playfair+Display:ital,wght@1,400;1,700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Montserrat:wght@700;800&family=Playfair+Display:ital,wght@1,400;1,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * {
@@ -92,12 +92,14 @@
 
         .month-nav { display: flex; align-items: center; gap: 15px; }
         .month-nav h2 { 
-            font-family: 'Inter', sans-serif; 
-            font-weight: 700;
+            font-family: 'Montserrat', 'Inter', sans-serif; 
+            font-weight: 800;
             font-size: 1.6rem; 
+            letter-spacing: 0.04em;
             margin: 0; 
             text-align: center;
-            color: white;
+            color: #ffffff;
+            text-shadow: 0 2px 0 rgba(7, 89, 133, 0.85), 0 4px 10px rgba(0, 0, 0, 0.35);
             min-width: 180px;
         }
         .nav-arrow { 
