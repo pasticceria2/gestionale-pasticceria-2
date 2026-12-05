@@ -99,6 +99,18 @@
         .day-riposo-pill i{color:#94a3b8;font-size:0.58rem;}
         .m-riposo-pill{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:9px;padding:6px 10px;font-size:0.76rem;font-weight:700;color:#475569;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
         .m-riposo-pill i{color:#64748b;}
+        .day-open-flag{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:0.58rem;font-weight:800;padding:2px 5px;border-radius:6px;cursor:pointer;user-select:none;border:1px solid;transition:all .15s;line-height:1;}
+        .day-open-flag input{width:11px;height:11px;margin:0;cursor:pointer;accent-color:#16a34a;}
+        .day-open-flag.is-open{background:#f0fdf4;color:#15803d;border-color:#86efac;}
+        .day-open-flag.is-open:hover{background:#dcfce7;}
+        .day-open-flag.is-closed{background:#fef2f2;color:#b91c1c;border-color:#fecaca;}
+        .day-open-flag.is-closed input{accent-color:#dc2626;}
+        .day-open-flag.is-closed:hover{background:#fee2e2;}
+        .m-open-flag{display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;font-weight:800;padding:4px 9px;border-radius:999px;cursor:pointer;user-select:none;border:1px solid;line-height:1.1;}
+        .m-open-flag input{width:13px;height:13px;margin:0;cursor:pointer;accent-color:#16a34a;}
+        .m-open-flag.is-open{background:#f0fdf4;color:#15803d;border-color:#86efac;}
+        .m-open-flag.is-closed{background:#fef2f2;color:#b91c1c;border-color:#fecaca;}
+        .m-open-flag.is-closed input{accent-color:#dc2626;}
 
         /* MODAL */
         .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.65);backdrop-filter:blur(5px);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px;}
@@ -303,7 +315,14 @@
                                             <span class="m-dow">{{ dow_nomi_completi[giorno.dow] }}</span>
                                             <span class="m-num">{{ giorno.numero }} {{ mese_nome }}</span>
                                         </div>
-                                        <span class="m-badge-chiuso"><i class="fa-solid fa-mug-hot"></i> Riposo</span>
+                                        <div style="display:flex;align-items:center;gap:6px;">
+                                            <span class="m-badge-chiuso"><i class="fa-solid fa-mug-hot"></i> Riposo</span>
+                                            {% if can_reset_turni and giorno.show_open_flag %}
+                                            <label class="m-open-flag is-closed" title="Spunta per aprire questo giorno">
+                                                <input type="checkbox" onchange="toggleDayOpen('{{ giorno.data }}', this.checked, this)"> Chiuso
+                                            </label>
+                                            {% endif %}
+                                        </div>
                                     </div>
                                 </div>
                             {% else %}
@@ -314,8 +333,15 @@
                                             <span class="m-num">{{ giorno.numero }} {{ mese_nome }}</span>
                                             {% if giorno.is_today %}<span class="today-badge">OGGI</span>{% endif %}
                                         </div>
-                                        {% if giorno.tipo == 'sabato' %}<span class="m-type-badge">Sabato</span>
-                                        {% elif giorno.tipo == 'domenica' %}<span class="m-type-badge">Domenica</span>{% endif %}
+                                        <div style="display:flex;align-items:center;gap:6px;">
+                                            {% if giorno.tipo == 'sabato' %}<span class="m-type-badge">Sabato</span>
+                                            {% elif giorno.tipo == 'domenica' %}<span class="m-type-badge">Domenica</span>{% endif %}
+                                            {% if can_reset_turni and giorno.show_open_flag %}
+                                            <label class="m-open-flag is-open" title="Deseleziona per chiudere questo giorno">
+                                                <input type="checkbox" checked onchange="toggleDayOpen('{{ giorno.data }}', this.checked, this)"> Aperto
+                                            </label>
+                                            {% endif %}
+                                        </div>
                                     </div>
                                     <div class="mobile-day-slots">
                                         {% for turno in giorno.turni %}
@@ -388,6 +414,11 @@
                                         <div class="day-num">
                                             <span class="day-dow-tag">{{ dow_nomi[giorno.dow] }}</span>
                                             <span>{{ giorno.numero }}</span>
+                                            {% if can_reset_turni and giorno.show_open_flag %}
+                                            <label class="day-open-flag is-closed" title="Spunta per aprire questo giorno">
+                                                <input type="checkbox" onchange="toggleDayOpen('{{ giorno.data }}', this.checked, this)"> Chiuso
+                                            </label>
+                                            {% endif %}
                                         </div>
                                         <div class="riposo-badge">
                                             <i class="fa-solid fa-mug-hot"></i>
@@ -400,6 +431,11 @@
                                             <span class="day-dow-tag">{{ dow_nomi[giorno.dow] }}</span>
                                             <span>{{ giorno.numero }}</span>
                                             {% if giorno.is_today %}<span class="today-badge">OGGI</span>{% endif %}
+                                            {% if can_reset_turni and giorno.show_open_flag %}
+                                            <label class="day-open-flag is-open" title="Deseleziona per chiudere questo giorno">
+                                                <input type="checkbox" checked onchange="toggleDayOpen('{{ giorno.data }}', this.checked, this)"> Aperto
+                                            </label>
+                                            {% endif %}
                                         </div>
                                         {% if giorno.tipo == 'sabato' %}<div class="day-type-lbl">Sabato</div>
                                         {% elif giorno.tipo == 'domenica' %}<div class="day-type-lbl">Domenica</div>{% endif %}
@@ -771,6 +807,23 @@
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({anno:ANNO,mese:MESE,martedi_aperto:ma})
         }).then(r=>r.json()).then(d=>{ if(d.ok) location.reload(); });
+    }
+
+    function toggleDayOpen(dataStr, isAperto, el){
+        if(el) el.disabled=true;
+        fetch('/turni-palocco/toggle-giorno',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({data:dataStr,aperto:isAperto})
+        }).then(r=>r.json()).then(d=>{
+            if(d.ok) location.reload();
+            else {
+                if(el){ el.checked=!isAperto; el.disabled=false; }
+                alert(d.error||'Errore durante l\'aggiornamento del giorno.');
+            }
+        }).catch(()=>{
+            if(el){ el.checked=!isAperto; el.disabled=false; }
+            alert('Errore durante l\'aggiornamento del giorno.');
+        });
     }
 </script>
 </body>

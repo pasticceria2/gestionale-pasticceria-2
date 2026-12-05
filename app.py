@@ -248,9 +248,11 @@ def init_db():
                     mese INTEGER NOT NULL,
                     martedi_aperto BOOLEAN DEFAULT FALSE,
                     barbara_inclusa BOOLEAN DEFAULT FALSE,
+                    giorni_stato JSONB DEFAULT '{}'::jsonb,
                     PRIMARY KEY (anno, mese)
                 );
             """)
+            cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS turni_assegnazioni (
                     id SERIAL PRIMARY KEY,
@@ -266,9 +268,11 @@ def init_db():
                     anno INTEGER NOT NULL,
                     mese INTEGER NOT NULL,
                     martedi_aperto BOOLEAN DEFAULT FALSE,
+                    giorni_stato JSONB DEFAULT '{}'::jsonb,
                     PRIMARY KEY (anno, mese)
                 );
             """)
+            cur.execute("ALTER TABLE turni_palocco_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS turni_palocco_assegnazioni (
                     id SERIAL PRIMARY KEY,
@@ -2735,9 +2739,60 @@ def _is_dipendente_disponibile(name, in_ferie_set):
             return False
     return True
 
-def _auto_genera_turni(anno, mese, martedi_aperto, ferie_by_day=None, barbara_inclusa=False):
+def _parse_giorni_stato(raw):
+    import json as _json
+    if isinstance(raw, str):
+        try:
+            raw = _json.loads(raw)
+        except Exception:
+            raw = {}
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in raw.items():
+        vs = str(v or '').strip().lower()
+        if vs in ('aperto', 'chiuso'):
+            out[str(k)] = vs
+    return out
+
+
+def _clear_tuesday_overrides(giorni_stato):
+    from datetime import date as _date
+    cleaned = {}
+    for k, v in _parse_giorni_stato(giorni_stato).items():
+        try:
+            if _date.fromisoformat(k).weekday() == 1:
+                continue
+        except Exception:
+            pass
+        cleaned[k] = v
+    return cleaned
+
+
+def _get_closed_days_for_month(anno, mese, martedi_aperto, giorni_stato=None):
     from datetime import date
     import calendar as cal_mod
+    stato = _parse_giorni_stato(giorni_stato)
+    closed = set()
+    num_days = cal_mod.monthrange(anno, mese)[1]
+    for day_num in range(1, num_days + 1):
+        d = date(anno, mese, day_num)
+        d_str = d.isoformat()
+        override = stato.get(d_str)
+        if override == 'chiuso':
+            closed.add(d_str)
+        elif override == 'aperto':
+            continue
+        elif d.weekday() == 1 and not martedi_aperto:
+            closed.add(d_str)
+    return closed
+
+
+def _auto_genera_turni(anno, mese, martedi_aperto, ferie_by_day=None, barbara_inclusa=False, closed_days=None, giorni_stato=None):
+    from datetime import date
+    import calendar as cal_mod
+    if closed_days is None:
+        closed_days = _get_closed_days_for_month(anno, mese, martedi_aperto, giorni_stato)
     # Usa la lista nomi configurata (vuota = nessun nome auto-assegnato)
     pool = list(TURNI_NOMI)
     rot_pool = pool[:2] if len(pool) >= 2 else pool
@@ -2747,7 +2802,7 @@ def _auto_genera_turni(anno, mese, martedi_aperto, ferie_by_day=None, barbara_in
         d = date(anno, mese, day_num)
         d_str = d.isoformat()
         dow = d.weekday()
-        if dow == 1 and not martedi_aperto:
+        if d_str in closed_days:
             result[d_str] = {'tipo': 'chiuso', 'assegnazioni': {}}
             continue
         tipo = _get_tipo_giorno_turni(dow)
@@ -2778,10 +2833,12 @@ def _get_marisa_ostia_days(cur, anno, mese, primo, ultimo):
         return set(r['data'] for r in rows)
 
     try:
-        cur.execute("SELECT martedi_aperto, barbara_inclusa FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+        cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+        cur.execute("SELECT martedi_aperto, barbara_inclusa, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
         cfg = cur.fetchone()
         marti_ostia = bool(cfg['martedi_aperto']) if cfg else False
         barb_ostia = bool(cfg['barbara_inclusa']) if cfg else False
+        stato_ostia = cfg.get('giorni_stato') if cfg else {}
 
         cur.execute("""
             SELECT nome, data_inizio, data_fine, tipo_evento, orario_richiesto 
@@ -2802,7 +2859,7 @@ def _get_marisa_ostia_days(cur, anno, mese, primo, ultimo):
                 ferie_ostia.setdefault(cur_d.isoformat(), set()).add(fn)
                 cur_d += timedelta(days=1)
 
-        ostia_sched = _auto_genera_turni(anno, mese, marti_ostia, ferie_by_day=ferie_ostia, barbara_inclusa=barb_ostia)
+        ostia_sched = _auto_genera_turni(anno, mese, marti_ostia, ferie_by_day=ferie_ostia, barbara_inclusa=barb_ostia, giorni_stato=stato_ostia)
         m_days = set()
         for d_str, val in ostia_sched.items():
             ass = val.get('assegnazioni', {})
@@ -2813,12 +2870,14 @@ def _get_marisa_ostia_days(cur, anno, mese, primo, ultimo):
         return set()
 
 
-def _auto_genera_turni_palocco(anno, mese, martedi_aperto, ferie_by_day=None, marisa_ostia_days=None, mariapia_inclusa=False):
+def _auto_genera_turni_palocco(anno, mese, martedi_aperto, ferie_by_day=None, marisa_ostia_days=None, mariapia_inclusa=False, closed_days=None, giorni_stato=None):
     from datetime import date
     import calendar as cal_mod
 
     if marisa_ostia_days is None:
         marisa_ostia_days = set()
+    if closed_days is None:
+        closed_days = _get_closed_days_for_month(anno, mese, martedi_aperto, giorni_stato)
 
     # Usa la lista nomi configurata (vuota = nessun nome auto-assegnato)
     result = {}
@@ -2828,7 +2887,7 @@ def _auto_genera_turni_palocco(anno, mese, martedi_aperto, ferie_by_day=None, ma
         d = date(anno, mese, day_num)
         d_str = d.isoformat()
         dow = d.weekday()
-        if dow == 1 and not martedi_aperto:
+        if d_str in closed_days:
             result[d_str] = {'tipo': 'chiuso', 'assegnazioni': {}}
             continue
         tipo = _get_tipo_giorno_turni(dow)
@@ -2848,7 +2907,7 @@ def _auto_genera_turni_palocco(anno, mese, martedi_aperto, ferie_by_day=None, ma
 
 
 
-def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine):
+def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine, sede_filter=None):
     """
     Sincronizza e aggiorna automaticamente in turni_assegnazioni e turni_palocco_assegnazioni i giorni coinvolti
     quando viene inserita, confermata, modificata, sospesa o eliminata una richiesta nel Piano Ferie.
@@ -2879,18 +2938,23 @@ def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine):
         ultimo = date(anno, mese, num_days)
 
         # 1) SINCRONIZZAZIONE OSTIA
-        cur.execute("""
-            SELECT COUNT(*) AS c 
-            FROM turni_assegnazioni 
-            WHERE data >= %s AND data <= %s AND COALESCE(nome, '') != ''
-        """, (primo, ultimo))
-        row = cur.fetchone()
-        count = row['c'] if row and row.get('c') is not None else 0
+        if sede_filter in (None, 'ostia'):
+            cur.execute("""
+                SELECT COUNT(*) AS c 
+                FROM turni_assegnazioni 
+                WHERE data >= %s AND data <= %s AND COALESCE(nome, '') != ''
+            """, (primo, ultimo))
+            row = cur.fetchone()
+            count = row['c'] if row and row.get('c') is not None else 0
+        else:
+            count = 0
         if count > 0:
-            cur.execute("SELECT martedi_aperto, barbara_inclusa FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+            cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+            cur.execute("SELECT martedi_aperto, barbara_inclusa, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
             cfg = cur.fetchone()
             marti = bool(cfg['martedi_aperto']) if cfg else False
             barb = bool(cfg['barbara_inclusa']) if cfg else False
+            stato_ostia = _parse_giorni_stato(cfg.get('giorni_stato') if cfg else {})
 
             cur.execute("""
                 SELECT nome, data_inizio, data_fine, tipo_evento, orario_richiesto 
@@ -2947,7 +3011,7 @@ def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine):
             for d_k in set(ferie_by_day.keys()) | set(extra_ostia_by_day.keys()):
                 unavail_by_day[d_k] = set(ferie_by_day.get(d_k, set())) | set(extra_ostia_by_day.get(d_k, set()))
 
-            schedule = _auto_genera_turni(anno, mese, marti, ferie_by_day=unavail_by_day, barbara_inclusa=barb)
+            schedule = _auto_genera_turni(anno, mese, marti, ferie_by_day=unavail_by_day, barbara_inclusa=barb, giorni_stato=stato_ostia)
 
             for d_str, reqs in orari_richiesti_by_day.items():
                 if d_str in schedule and schedule[d_str].get('tipo') != 'chiuso':
@@ -3045,17 +3109,22 @@ def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine):
                 d_ptr += timedelta(days=1)
 
         # 2) SINCRONIZZAZIONE PALOCCO
-        cur.execute("""
-            SELECT COUNT(*) AS c 
-            FROM turni_palocco_assegnazioni 
-            WHERE data >= %s AND data <= %s AND COALESCE(nome, '') != ''
-        """, (primo, ultimo))
-        row_p = cur.fetchone()
-        count_p = row_p['c'] if row_p and row_p.get('c') is not None else 0
+        if sede_filter in (None, 'palocco'):
+            cur.execute("""
+                SELECT COUNT(*) AS c 
+                FROM turni_palocco_assegnazioni 
+                WHERE data >= %s AND data <= %s AND COALESCE(nome, '') != ''
+            """, (primo, ultimo))
+            row_p = cur.fetchone()
+            count_p = row_p['c'] if row_p and row_p.get('c') is not None else 0
+        else:
+            count_p = 0
         if count_p > 0:
-            cur.execute("SELECT martedi_aperto FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
+            cur.execute("ALTER TABLE turni_palocco_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+            cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
             cfg_p = cur.fetchone()
             marti_p   = bool(cfg_p['martedi_aperto'])   if cfg_p else False
+            stato_pal = _parse_giorni_stato(cfg_p.get('giorni_stato') if cfg_p else {})
 
             cur.execute("""
                 SELECT nome, data_inizio, data_fine, tipo_evento, orario_richiesto 
@@ -3113,7 +3182,7 @@ def _sincronizza_turni_da_piano_ferie(cur, data_inizio, data_fine):
                 unavail_p_by_day[d_k] = set(ferie_p_by_day.get(d_k, set())) | set(extra_palocco_by_day.get(d_k, set()))
 
             marisa_ostia_days = _get_marisa_ostia_days(cur, anno, mese, primo, ultimo)
-            sched_p = _auto_genera_turni_palocco(anno, mese, marti_p, ferie_by_day=unavail_p_by_day, marisa_ostia_days=marisa_ostia_days)
+            sched_p = _auto_genera_turni_palocco(anno, mese, marti_p, ferie_by_day=unavail_p_by_day, marisa_ostia_days=marisa_ostia_days, giorni_stato=stato_pal)
 
             for d_str, reqs in orari_richiesti_p_by_day.items():
                 if d_str in sched_p and sched_p[d_str].get('tipo') != 'chiuso':
@@ -3227,7 +3296,9 @@ def turni_settimanali():
         CREATE TABLE IF NOT EXISTS turni_config (
             anno INTEGER NOT NULL, mese INTEGER NOT NULL,
             martedi_aperto BOOLEAN DEFAULT FALSE, barbara_inclusa BOOLEAN DEFAULT FALSE,
+            giorni_stato JSONB DEFAULT '{}'::jsonb,
             PRIMARY KEY (anno, mese))""")
+    cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS turni_assegnazioni (
             id SERIAL PRIMARY KEY, data DATE NOT NULL, turno_id TEXT NOT NULL,
@@ -3235,10 +3306,12 @@ def turni_settimanali():
             UNIQUE (data, turno_id))""")
     cur.execute("ALTER TABLE turni_assegnazioni ADD COLUMN IF NOT EXISTS label TEXT DEFAULT '';")
     conn.commit()
-    cur.execute("SELECT martedi_aperto, barbara_inclusa FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+    cur.execute("SELECT martedi_aperto, barbara_inclusa, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
     cfg = cur.fetchone()
     martedi_aperto  = bool(cfg['martedi_aperto'])  if cfg else False
     barbara_inclusa = bool(cfg['barbara_inclusa']) if cfg else False
+    giorni_stato    = _parse_giorni_stato(cfg.get('giorni_stato') if cfg else {})
+    closed_days     = _get_closed_days_for_month(anno, mese, martedi_aperto, giorni_stato)
     num_days = cal_mod.monthrange(anno, mese)[1]
     primo  = date(anno, mese, 1)
     ultimo = date(anno, mese, num_days)
@@ -3285,7 +3358,8 @@ def turni_settimanali():
             d     = date(anno, mese, day_num)
             d_str = d.isoformat()
             is_tue = (dow == 1)
-            if is_tue and not martedi_aperto:
+            is_closed = (d_str in closed_days)
+            if is_closed:
                 tipo  = 'chiuso'
                 slots = []
             else:
@@ -3325,7 +3399,9 @@ def turni_settimanali():
             week_data.append({
                 'numero': day_num, 'data': d_str, 'tipo': tipo,
                 'dow': dow, 'is_today': d == date.today(),
-                'is_tuesday': is_tue, 'turni': turni_giorno,
+                'is_tuesday': is_tue, 'is_closed': is_closed,
+                'show_open_flag': (not is_tue) or martedi_aperto,
+                'turni': turni_giorno,
                 'has_data': bool(day_ass),
             })
         cal_grid.append(week_data)
@@ -3337,6 +3413,7 @@ def turni_settimanali():
         prev_anno=prev_anno, prev_mese=prev_mese,
         next_anno=next_anno, next_mese=next_mese,
         martedi_aperto=martedi_aperto, barbara_inclusa=barbara_inclusa,
+        giorni_stato=giorni_stato,
         cal_grid=cal_grid, staff_nomi=TURNI_NOMI, staff_colors=TURNI_STAFF_COLORS,
         ha_turni_generati=ha_turni_generati,
         can_reset_turni=can_reset_turni)
@@ -3357,8 +3434,9 @@ def turni_genera():
     marti = bool(data.get('martedi_aperto', False))
     conn = get_db_connection()
     cur  = conn.cursor()
-    # Leggi il valore barbara_inclusa salvato nel DB (non sovrascriverlo se non inviato dal client)
-    cur.execute("SELECT barbara_inclusa FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+    # Leggi configurazione esistente (preserva barbara_inclusa e giorni_stato)
+    cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+    cur.execute("SELECT martedi_aperto, barbara_inclusa, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
     existing_cfg = cur.fetchone()
     barb_from_json = data.get('barbara_inclusa')
     if barb_from_json is not None:
@@ -3367,10 +3445,13 @@ def turni_genera():
         barb = bool(existing_cfg['barbara_inclusa'])
     else:
         barb = False
-    cur.execute("""INSERT INTO turni_config (anno, mese, martedi_aperto, barbara_inclusa)
-        VALUES (%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
-        martedi_aperto=EXCLUDED.martedi_aperto, barbara_inclusa=EXCLUDED.barbara_inclusa""",
-        (anno, mese, marti, barb))
+    giorni_stato = _parse_giorni_stato(existing_cfg.get('giorni_stato') if existing_cfg else {})
+    if existing_cfg and bool(existing_cfg['martedi_aperto']) != marti:
+        giorni_stato = _clear_tuesday_overrides(giorni_stato)
+    cur.execute("""INSERT INTO turni_config (anno, mese, martedi_aperto, barbara_inclusa, giorni_stato)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+        martedi_aperto=EXCLUDED.martedi_aperto, barbara_inclusa=EXCLUDED.barbara_inclusa, giorni_stato=EXCLUDED.giorni_stato""",
+        (anno, mese, marti, barb, Json(giorni_stato)))
     num_days = cal_mod.monthrange(anno, mese)[1]
     primo    = date(anno, mese, 1)
     ultimo   = date(anno, mese, num_days)
@@ -3409,7 +3490,7 @@ def turni_genera():
                 ferie_by_day[c_iso].add(fnome)
             curr += timedelta(days=1)
 
-    schedule = _auto_genera_turni(anno, mese, marti, ferie_by_day=ferie_by_day, barbara_inclusa=barb)
+    schedule = _auto_genera_turni(anno, mese, marti, ferie_by_day=ferie_by_day, barbara_inclusa=barb, giorni_stato=giorni_stato)
 
     # Applica i turni con orario specifico richiesti da piano ferie
     for d_str, reqs in orari_richiesti_by_day.items():
@@ -3612,6 +3693,43 @@ def turni_elimina_slot():
     return jsonify({'ok': True})
 
 
+def _salva_stato_giorno_turni(cur, data_str, aperto, is_palocco=False):
+    from datetime import date as _date, timedelta as _td
+    import calendar as _cal_mod
+    d = _date.fromisoformat(data_str)
+    anno, mese = d.year, d.month
+    num_days = _cal_mod.monthrange(anno, mese)[1]
+    primo = _date(anno, mese, 1)
+    ultimo = _date(anno, mese, num_days)
+    cfg_table = 'turni_palocco_config' if is_palocco else 'turni_config'
+    ass_table = 'turni_palocco_assegnazioni' if is_palocco else 'turni_assegnazioni'
+    cur.execute(f"ALTER TABLE {cfg_table} ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{{}}'::jsonb;")
+    if is_palocco:
+        cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
+    else:
+        cur.execute("SELECT martedi_aperto, barbara_inclusa, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+    cfg = cur.fetchone()
+    marti = bool(cfg['martedi_aperto']) if cfg else False
+    stato = _parse_giorni_stato(cfg.get('giorni_stato') if cfg else {})
+    stato[data_str] = 'aperto' if aperto else 'chiuso'
+    if is_palocco:
+        cur.execute("""INSERT INTO turni_palocco_config (anno, mese, martedi_aperto, giorni_stato)
+            VALUES (%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+            giorni_stato=EXCLUDED.giorni_stato""", (anno, mese, marti, Json(stato)))
+    else:
+        barb = bool(cfg['barbara_inclusa']) if cfg else False
+        cur.execute("""INSERT INTO turni_config (anno, mese, martedi_aperto, barbara_inclusa, giorni_stato)
+            VALUES (%s,%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+            giorni_stato=EXCLUDED.giorni_stato""", (anno, mese, marti, barb, Json(stato)))
+    cur.execute(f"SELECT COUNT(*) AS c FROM {ass_table} WHERE data >= %s AND data <= %s AND COALESCE(nome, '') != ''", (primo, ultimo))
+    row = cur.fetchone()
+    if row and row.get('c', 0) > 0:
+        w_mon = d - _td(days=d.weekday())
+        w_sun = w_mon + _td(days=6)
+        _sincronizza_turni_da_piano_ferie(cur, w_mon, w_sun, sede_filter=('palocco' if is_palocco else 'ostia'))
+    return stato
+
+
 @app.route('/turni-settimanali/config', methods=['POST'])
 def turni_config_route():
     if 'user_id' not in session:
@@ -3626,12 +3744,35 @@ def turni_config_route():
     barb  = bool(data.get('barbara_inclusa', False))
     conn  = get_db_connection()
     cur   = conn.cursor()
-    cur.execute("""INSERT INTO turni_config (anno, mese, martedi_aperto, barbara_inclusa)
-        VALUES (%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
-        martedi_aperto=EXCLUDED.martedi_aperto, barbara_inclusa=EXCLUDED.barbara_inclusa""",
-        (anno, mese, marti, barb))
+    cur.execute("ALTER TABLE turni_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+    cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_config WHERE anno=%s AND mese=%s", (anno, mese))
+    prev_cfg = cur.fetchone()
+    stato = _parse_giorni_stato(prev_cfg.get('giorni_stato') if prev_cfg else {})
+    if prev_cfg and bool(prev_cfg['martedi_aperto']) != marti:
+        stato = _clear_tuesday_overrides(stato)
+    cur.execute("""INSERT INTO turni_config (anno, mese, martedi_aperto, barbara_inclusa, giorni_stato)
+        VALUES (%s,%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+        martedi_aperto=EXCLUDED.martedi_aperto, barbara_inclusa=EXCLUDED.barbara_inclusa, giorni_stato=EXCLUDED.giorni_stato""",
+        (anno, mese, marti, barb, Json(stato)))
     conn.commit(); cur.close(); conn.close()
     return jsonify({'ok': True})
+
+
+@app.route('/turni-settimanali/toggle-giorno', methods=['POST'])
+def turni_toggle_giorno():
+    if 'user_id' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    curr_username = (session.get('username') or '').strip().lower()
+    if curr_username not in ['emanuele', 'roberto']:
+        return jsonify({'error': 'Non autorizzato. Solo Roberto ed Emanuele possono modificare i giorni di apertura.'}), 403
+    data = request.get_json() or {}
+    d_str = (data.get('data') or '').strip()
+    aperto = bool(data.get('aperto', True))
+    conn = get_db_connection()
+    cur = conn.cursor()
+    _salva_stato_giorno_turni(cur, d_str, aperto, is_palocco=False)
+    conn.commit(); cur.close(); conn.close()
+    return jsonify({'ok': True, 'data': d_str, 'aperto': aperto})
 
 
 # ==============================================================
@@ -3652,7 +3793,9 @@ def turni_palocco():
         CREATE TABLE IF NOT EXISTS turni_palocco_config (
             anno INTEGER NOT NULL, mese INTEGER NOT NULL,
             martedi_aperto BOOLEAN DEFAULT FALSE,
+            giorni_stato JSONB DEFAULT '{}'::jsonb,
             PRIMARY KEY (anno, mese))""")
+    cur.execute("ALTER TABLE turni_palocco_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS turni_palocco_assegnazioni (
             id SERIAL PRIMARY KEY, data DATE NOT NULL, turno_id TEXT NOT NULL,
@@ -3660,9 +3803,11 @@ def turni_palocco():
             UNIQUE (data, turno_id))""")
     cur.execute("ALTER TABLE turni_palocco_assegnazioni ADD COLUMN IF NOT EXISTS label TEXT DEFAULT '';")
     conn.commit()
-    cur.execute("SELECT martedi_aperto FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
+    cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
     cfg = cur.fetchone()
     martedi_aperto = bool(cfg['martedi_aperto']) if cfg else False
+    giorni_stato   = _parse_giorni_stato(cfg.get('giorni_stato') if cfg else {})
+    closed_days    = _get_closed_days_for_month(anno, mese, martedi_aperto, giorni_stato)
     num_days = cal_mod.monthrange(anno, mese)[1]
     primo  = date(anno, mese, 1)
     ultimo = date(anno, mese, num_days)
@@ -3754,7 +3899,8 @@ def turni_palocco():
             d     = date(anno, mese, day_num)
             d_str = d.isoformat()
             is_tue = (dow == 1)
-            if is_tue and not martedi_aperto:
+            is_closed = (d_str in closed_days)
+            if is_closed:
                 tipo  = 'chiuso'
                 slots = []
             else:
@@ -3794,7 +3940,9 @@ def turni_palocco():
             week_data.append({
                 'numero': day_num, 'data': d_str, 'tipo': tipo,
                 'dow': dow, 'is_today': d == date.today(),
-                'is_tuesday': is_tue, 'turni': turni_giorno,
+                'is_tuesday': is_tue, 'is_closed': is_closed,
+                'show_open_flag': (not is_tue) or martedi_aperto,
+                'turni': turni_giorno,
                 'has_data': bool(day_ass),
             })
         cal_grid.append(week_data)
@@ -3806,6 +3954,7 @@ def turni_palocco():
         prev_anno=prev_anno, prev_mese=prev_mese,
         next_anno=next_anno, next_mese=next_mese,
         martedi_aperto=martedi_aperto,
+        giorni_stato=giorni_stato,
         cal_grid=cal_grid, staff_nomi=TURNI_PALOCCO_NOMI, staff_colors=TURNI_PALOCCO_STAFF_COLORS,
         ha_turni_generati=ha_turni_generati,
         can_reset_turni=can_reset_turni)
@@ -3826,10 +3975,16 @@ def turni_palocco_genera():
     marti = bool(data.get('martedi_aperto', False))
     conn = get_db_connection()
     cur  = conn.cursor()
-    cur.execute("""INSERT INTO turni_palocco_config (anno, mese, martedi_aperto)
-        VALUES (%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
-        martedi_aperto=EXCLUDED.martedi_aperto""",
-        (anno, mese, marti))
+    cur.execute("ALTER TABLE turni_palocco_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+    cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
+    existing_cfg = cur.fetchone()
+    giorni_stato = _parse_giorni_stato(existing_cfg.get('giorni_stato') if existing_cfg else {})
+    if existing_cfg and bool(existing_cfg['martedi_aperto']) != marti:
+        giorni_stato = _clear_tuesday_overrides(giorni_stato)
+    cur.execute("""INSERT INTO turni_palocco_config (anno, mese, martedi_aperto, giorni_stato)
+        VALUES (%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+        martedi_aperto=EXCLUDED.martedi_aperto, giorni_stato=EXCLUDED.giorni_stato""",
+        (anno, mese, marti, Json(giorni_stato)))
     num_days = cal_mod.monthrange(anno, mese)[1]
     primo    = date(anno, mese, 1)
     ultimo   = date(anno, mese, num_days)
@@ -3869,7 +4024,7 @@ def turni_palocco_genera():
     # Recupera i giorni in cui Marisa è già in turno a Ostia (non può essere a Palocco)
     marisa_ostia_days = _get_marisa_ostia_days(cur, anno, mese, primo, ultimo)
 
-    schedule = _auto_genera_turni_palocco(anno, mese, marti, ferie_by_day=ferie_by_day, marisa_ostia_days=marisa_ostia_days)
+    schedule = _auto_genera_turni_palocco(anno, mese, marti, ferie_by_day=ferie_by_day, marisa_ostia_days=marisa_ostia_days, giorni_stato=giorni_stato)
 
     for d_str, reqs in orari_richiesti_by_day.items():
         if d_str in schedule and schedule[d_str].get('tipo') != 'chiuso':
@@ -4087,12 +4242,35 @@ def turni_palocco_config_route():
     marti = bool(data.get('martedi_aperto', False))
     conn  = get_db_connection()
     cur   = conn.cursor()
-    cur.execute("""INSERT INTO turni_palocco_config (anno, mese, martedi_aperto)
-        VALUES (%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
-        martedi_aperto=EXCLUDED.martedi_aperto""",
-        (anno, mese, marti))
+    cur.execute("ALTER TABLE turni_palocco_config ADD COLUMN IF NOT EXISTS giorni_stato JSONB DEFAULT '{}'::jsonb;")
+    cur.execute("SELECT martedi_aperto, giorni_stato FROM turni_palocco_config WHERE anno=%s AND mese=%s", (anno, mese))
+    prev_cfg = cur.fetchone()
+    stato = _parse_giorni_stato(prev_cfg.get('giorni_stato') if prev_cfg else {})
+    if prev_cfg and bool(prev_cfg['martedi_aperto']) != marti:
+        stato = _clear_tuesday_overrides(stato)
+    cur.execute("""INSERT INTO turni_palocco_config (anno, mese, martedi_aperto, giorni_stato)
+        VALUES (%s,%s,%s,%s) ON CONFLICT (anno, mese) DO UPDATE SET
+        martedi_aperto=EXCLUDED.martedi_aperto, giorni_stato=EXCLUDED.giorni_stato""",
+        (anno, mese, marti, Json(stato)))
     conn.commit(); cur.close(); conn.close()
     return jsonify({'ok': True})
+
+
+@app.route('/turni-palocco/toggle-giorno', methods=['POST'])
+def turni_palocco_toggle_giorno():
+    if 'user_id' not in session:
+        return jsonify({'error': 'unauthorized'}), 401
+    curr_username = (session.get('username') or '').strip().lower()
+    if curr_username not in ['emanuele', 'roberto']:
+        return jsonify({'error': 'Non autorizzato. Solo Roberto ed Emanuele possono modificare i giorni di apertura.'}), 403
+    data = request.get_json() or {}
+    d_str = (data.get('data') or '').strip()
+    aperto = bool(data.get('aperto', True))
+    conn = get_db_connection()
+    cur = conn.cursor()
+    _salva_stato_giorno_turni(cur, d_str, aperto, is_palocco=True)
+    conn.commit(); cur.close(); conn.close()
+    return jsonify({'ok': True, 'data': d_str, 'aperto': aperto})
 
 
 
